@@ -9,21 +9,15 @@ FindBack AI is a campus and event Lost & Found operations platform built with Ne
 ## Implemented Features
 
 - **Light & Dark Theme System:** Centralized CSS design tokens (`#F7F8FA` / `#101318`) with `localStorage` persistence and zero-flash initialization.
-- **Email Authentication (`Supabase Auth`):** Sign up, sign in, sign out, session persistence via Next.js 16 `src/proxy.ts`, and `/auth/callback` code exchange.
+- **Email Authentication (`Supabase Auth`):** Sign up (`/signup`), sign in (`/login`), password recovery (`/forgot-password`), profile management (`/profile`), sign out, session persistence via Next.js 16 `src/proxy.ts`, and `/auth/callback` code exchange.
 - **Lost & Found Reporting:** Validated Lost and Found submission forms with duplicate-submission prevention and optional photo upload (JPEG, PNG, WebP, max 5 MB) to a private `item-photos` Supabase Storage bucket.
 - **Database-Backed Listings & Detail Pages:** `/lost-items`, `/found-items`, and `/items/[id]` with search, category filtering, sorting, owner status management (`resolved`, `withdrawn`, `open`), and owner-only deletion.
-- **Deterministic Matching Engine:** Configurable weighted scoring across open lost and found reports:
-  - Category compatibility (`25%`)
-  - Description keyword similarity (`35%`)
-  - Location similarity (`20%`)
-  - Incident date/time proximity (`20%`)
-- **Ownership Verification Workflow (`/verification`):** Claimants submit distinguishing proof on found items; found-item owners compare proof side-by-side against their private details and approve or reject claims. Contact details are disclosed to the claimant only after approval via a `SECURITY DEFINER` RPC.
-- **Dashboard & Activity (`/`, `/activity`):** Live aggregate counts via `get_campus_stats()`, top deterministic match preview, recent reports, and user-scoped activity timeline.
-
-## Future Enhancements (Not Yet Implemented)
-
-- **Gemini Multimodal Vision & Semantic Matching:** No Gemini API key is configured yet. Visual image similarity is currently not evaluated and is explicitly disclosed as unimplemented in the UI.
-- **Automated Email / Push Notifications:** Claim notifications are currently surfaced inside the authenticated `/verification` and `/activity` views.
+- **Gemini 3-Agent AI Pipeline (`@google/genai`, `gemini-4-hydrogen`):**
+  - **Agent 1 (Item Analysis):** `/api/ai/analyze-item` extracts structured category, object type, dominant colors, brand/model, and distinctive features into `item_ai_analyses`.
+  - **Agent 2 (Matching Agent):** Combines category (`20%`), description (`35%`/`30%`), location (`20%`/`15%`), time proximity (`20%`/`15%`), and AI-extracted visual attributes (`20%` when available), with clearly labeled deterministic fallback when Gemini is unavailable.
+  - **Agent 3 (Verification Support):** `/api/ai/verification-questions` generates 2–3 non-leaking ownership verification questions from private finder notes into `item_verification_questions` without ever exposing answers.
+- **Ownership Verification Workflow (`/verification`):** Claimants submit distinguishing proof on found items; found-item owners compare proof side-by-side against their private details and approve or reject claims via `review_claim()`. Contact details are disclosed only after approval via `get_approved_claim_contact()`.
+- **Dashboard & Activity (`/`, `/activity`):** Live aggregate counts via `get_campus_stats()`, top match preview, recent reports, and user-scoped activity timeline.
 
 ---
 
@@ -105,13 +99,20 @@ Never place a service-role or secret key in `.env.local` under `NEXT_PUBLIC_` or
    ```
 2. **Apply database & storage migrations in Supabase:**
    - Open your Supabase Dashboard → **SQL Editor**.
-   - Run [202612090001_initial_schema.sql](supabase/migrations/202612090001_initial_schema.sql).
-   - Run [202612090002_storage_item_photos.sql](supabase/migrations/202612090002_storage_item_photos.sql).
+   - Run [setup_all.sql](supabase/setup_all.sql) (which applies `202612090001_initial_schema.sql` and `202612090002_storage_item_photos.sql`).
+   - Run [202612090003_ai_analysis.sql](supabase/migrations/202612090003_ai_analysis.sql) for the AI analysis and verification-question tables.
 3. **Configure Supabase Authentication:**
    - In Supabase Dashboard → **Authentication → URL Configuration**:
-     - Set **Site URL** to `http://localhost:3000` (and your production URL when deployed).
-     - Add `http://localhost:3000/auth/callback` to **Redirect URLs**.
-4. **Run the development server:**
+     - Set **Site URL** to your production Vercel URL (e.g. `https://<your-app>.vercel.app`).
+     - Add `http://localhost:3000/auth/callback` and `https://<your-app>.vercel.app/auth/callback` to **Redirect URLs**.
+4. **Deploy to Vercel (Production):**
+   - Import `svrkishore-glitch/FindBack-AI` (branch `main`) in Vercel.
+   - Configure environment variables in Vercel Project Settings:
+     - `NEXT_PUBLIC_SUPABASE_URL`
+     - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+     - `GEMINI_API_KEY` (server-side only)
+   - Trigger production deployment.
+5. **Run locally:**
    ```bash
    npm run dev
    ```

@@ -1,36 +1,135 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FindBack AI
 
-## Getting Started
+**Lost something? Let AI find it.**
 
-First, run the development server:
+FindBack AI is a campus and event Lost & Found operations platform built with Next.js App Router, TypeScript, Tailwind CSS, and Supabase. It separates public lost-and-found listings from private ownership verification details, supports private photo uploads, computes deterministic match suggestions, and requires human review before releasing finder contact information.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+---
+
+## Implemented Features
+
+- **Light & Dark Theme System:** Centralized CSS design tokens (`#F7F8FA` / `#101318`) with `localStorage` persistence and zero-flash initialization.
+- **Email Authentication (`Supabase Auth`):** Sign up, sign in, sign out, session persistence via Next.js 16 `src/proxy.ts`, and `/auth/callback` code exchange.
+- **Lost & Found Reporting:** Validated Lost and Found submission forms with duplicate-submission prevention and optional photo upload (JPEG, PNG, WebP, max 5 MB) to a private `item-photos` Supabase Storage bucket.
+- **Database-Backed Listings & Detail Pages:** `/lost-items`, `/found-items`, and `/items/[id]` with search, category filtering, sorting, owner status management (`resolved`, `withdrawn`, `open`), and owner-only deletion.
+- **Deterministic Matching Engine:** Configurable weighted scoring across open lost and found reports:
+  - Category compatibility (`25%`)
+  - Description keyword similarity (`35%`)
+  - Location similarity (`20%`)
+  - Incident date/time proximity (`20%`)
+- **Ownership Verification Workflow (`/verification`):** Claimants submit distinguishing proof on found items; found-item owners compare proof side-by-side against their private details and approve or reject claims. Contact details are disclosed to the claimant only after approval via a `SECURITY DEFINER` RPC.
+- **Dashboard & Activity (`/`, `/activity`):** Live aggregate counts via `get_campus_stats()`, top deterministic match preview, recent reports, and user-scoped activity timeline.
+
+## Future Enhancements (Not Yet Implemented)
+
+- **Gemini Multimodal Vision & Semantic Matching:** No Gemini API key is configured yet. Visual image similarity is currently not evaluated and is explicitly disclosed as unimplemented in the UI.
+- **Automated Email / Push Notifications:** Claim notifications are currently surfaced inside the authenticated `/verification` and `/activity` views.
+
+---
+
+## Tech Stack
+
+- **Framework:** Next.js `16.5.1` (App Router, Turbopack, `src/proxy.ts`)
+- **Language:** TypeScript (`strict: true`)
+- **Styling:** Tailwind CSS v4 + CSS custom properties
+- **Icons:** `lucide-react`
+- **Backend / Database / Auth / Storage:** Supabase (`@supabase/supabase-js`, `@supabase/ssr`)
+- **Testing:** Node.js built-in test runner (`node --experimental-strip-types --test`)
+
+---
+
+## Application Architecture
+
+```text
+src/
+├── app/
+│   ├── activity/page.tsx        # Authenticated user activity timeline
+│   ├── auth/callback/route.ts   # Supabase email/auth callback handler
+│   ├── found-items/page.tsx     # Found items directory & report form
+│   ├── items/[id]/page.tsx      # Item detail, owner controls & claim submission
+│   ├── login/page.tsx           # Email Sign In / Sign Up
+│   ├── lost-items/page.tsx      # Lost items directory & report form
+│   ├── matches/page.tsx         # Deterministic lost-vs-found match suggestions
+│   ├── verification/page.tsx    # Owner claim review & approved contact reveal
+│   ├── globals.css              # Centralized light/dark CSS variables
+│   ├── layout.tsx               # Root layout (ThemeProvider, AuthProvider, AppShell)
+│   └── page.tsx                 # Operations dashboard
+├── components/                  # Reusable UI components
+├── lib/
+│   ├── matching/engine.ts       # Deterministic matching algorithm
+│   ├── supabase/                # Browser, server, env, and storage helpers
+│   └── validation/reports.ts    # Form validation rules
+├── proxy.ts                     # Next.js 16 session refresh proxy
+└── types/findback.ts            # Shared TypeScript interfaces
+supabase/
+└── migrations/
+    ├── 202612090001_initial_schema.sql
+    └── 202612090002_storage_item_photos.sql
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Database Schema & Security Design
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Core Tables
+1. **`public.profiles`:** Linked to `auth.users(id)` via `on_auth_user_created` trigger.
+2. **`public.items`:** Public listing metadata (`report_type`, `title`, `category`, `description`, `location`, `incident_at`, `image_path`, `status`).
+3. **`public.item_private_details`:** Sensitive `distinguishing_features`, `contact_method`, and `contact_value` — strictly readable/writable only by the item `owner_id`.
+4. **`public.claims`:** Ownership verification requests (`found_item_id`, `lost_item_id`, `claimant_id`, `proof_description`, `additional_message`, `status`).
 
-## Learn More
+### Row Level Security (RLS) & RPCs
+- **Anonymous browsing:** `anon` has zero access to base tables (`profiles`, `items`, `item_private_details`, `claims`) and reads only `public.public_items` (a view projecting open/matched listings **without** `owner_id` or private fields).
+- **Private contact release:** `public.get_approved_claim_contact(p_claim_id)` (`SECURITY DEFINER SET search_path = public`) verifies `auth.uid() = claimant_id` and `claims.status = 'approved'` before returning `contact_method` and `contact_value`.
+- **Claim review:** `public.review_claim(p_claim_id, p_decision)` (`SECURITY DEFINER SET search_path = public`) verifies the caller owns `found_item_id`, updates claim status, and marks matched items `resolved` when approved.
+- **Private storage (`item-photos`):** Non-public bucket (`5 MB` limit; JPEG, PNG, WebP only) accessed via time-limited signed URLs for authenticated users.
 
-To learn more about Next.js, take a look at the following resources:
+---
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Environment Variables
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Configure `.env.local` (ignored by Git via `.gitignore`):
 
-## Deploy on Vercel
+- `NEXT_PUBLIC_SUPABASE_URL` — Your Supabase project URL
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — Your Supabase publishable/anon key
+- `GEMINI_API_KEY` — *(Optional, server-side only)* Google Gemini API key for `@google/genai` (`gemini-4-hydrogen`). Never prefix with `NEXT_PUBLIC_`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Never place a service-role or secret key in `.env.local` under `NEXT_PUBLIC_` or in client-side code.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+---
+
+## Local Setup & Supabase Configuration
+
+1. **Install dependencies:**
+   ```bash
+   npm install
+   ```
+2. **Apply database & storage migrations in Supabase:**
+   - Open your Supabase Dashboard → **SQL Editor**.
+   - Run [202612090001_initial_schema.sql](supabase/migrations/202612090001_initial_schema.sql).
+   - Run [202612090002_storage_item_photos.sql](supabase/migrations/202612090002_storage_item_photos.sql).
+3. **Configure Supabase Authentication:**
+   - In Supabase Dashboard → **Authentication → URL Configuration**:
+     - Set **Site URL** to `http://localhost:3000` (and your production URL when deployed).
+     - Add `http://localhost:3000/auth/callback` to **Redirect URLs**.
+4. **Run the development server:**
+   ```bash
+   npm run dev
+   ```
+
+---
+
+## Testing & Verification
+
+```bash
+npm test            # Unit tests for matching engine, report validation, and image validation
+npm run lint        # ESLint
+npx tsc --noEmit    # TypeScript type checking
+npm run build       # Production build
+```
+
+---
+
+## Known Limitations
+
+- **Supabase SQL migrations:** Created in `supabase/migrations/` and ready to run, but not yet executed remotely because no Supabase CLI session or administrative key is present in this environment.
+- **Visual image matching:** Photographs are stored privately and displayed to authenticated users, but automated visual similarity scoring requires a future Gemini vision integration.

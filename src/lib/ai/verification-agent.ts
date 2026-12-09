@@ -1,4 +1,8 @@
-import { createGeminiClient, GEMINI_MODEL } from "./config.ts";
+import {
+  createGeminiClient,
+  GEMINI_MODEL,
+  withGeminiRetry,
+} from "./config.ts";
 import type { VerificationQuestionItem } from "../../types/findback.ts";
 
 export type VerificationQuestionsResult =
@@ -59,38 +63,40 @@ export async function runVerificationSupportAgent(params: {
   }
 
   try {
-    const response = await ai.interactions.create({
-      model: GEMINI_MODEL,
-      store: false,
-      input: [
-        {
+    const response = await withGeminiRetry(() =>
+      ai.interactions.create({
+        model: GEMINI_MODEL,
+        store: false,
+        input: [
+          {
+            type: "text",
+            text: [
+              "You are the FindBack AI Verification Support Agent.",
+              "Generate 2 to 3 open-ended ownership verification questions for a claimant based on the finder's private distinguishing notes.",
+              "CRITICAL SECURITY RULE: NEVER reveal, quote, or hint at the private answer inside the question text.",
+              `Item title: ${params.itemTitle}`,
+              `Category: ${params.category}`,
+              `Finder private notes (DO NOT LEAK): ${params.privateFeatures}`,
+            ].join("\n"),
+          },
+        ],
+        response_format: {
           type: "text",
-          text: [
-            "You are the FindBack AI Verification Support Agent.",
-            "Generate 2 to 3 open-ended ownership verification questions for a claimant based on the finder's private distinguishing notes.",
-            "CRITICAL SECURITY RULE: NEVER reveal, quote, or hint at the private answer inside the question text.",
-            `Item title: ${params.itemTitle}`,
-            `Category: ${params.category}`,
-            `Finder private notes (DO NOT LEAK): ${params.privateFeatures}`,
-          ].join("\n"),
-        },
-      ],
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              question: { type: "string" },
-              purpose: { type: "string" },
+          mime_type: "application/json",
+          schema: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                question: { type: "string" },
+                purpose: { type: "string" },
+              },
+              required: ["question", "purpose"],
             },
-            required: ["question", "purpose"],
           },
         },
-      },
-    });
+      })
+    );
 
     const rawText = response.output_text;
     if (!rawText) {

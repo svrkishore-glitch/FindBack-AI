@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -27,7 +34,7 @@ import type {
   VerificationQuestionItem,
 } from "@/types/findback";
 
-export default function ItemDetailPage() {
+function ItemDetailContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const { user } = useAuth();
@@ -648,5 +655,13 @@ export default function ItemDetailPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function ItemDetailPage() {
+  return (
+    <Suspense fallback={null}>
+      <ItemDetailContent />
+    </Suspense>
   );
 }

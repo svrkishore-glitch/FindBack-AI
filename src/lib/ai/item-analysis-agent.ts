@@ -1,4 +1,8 @@
-import { createGeminiClient, GEMINI_MODEL } from "./config.ts";
+import {
+  createGeminiClient,
+  GEMINI_MODEL,
+  withGeminiRetry,
+} from "./config.ts";
 import { ALLOWED_IMAGE_MIME_TYPES } from "../supabase/storage.ts";
 import { ITEM_CATEGORIES } from "../validation/reports.ts";
 
@@ -107,61 +111,63 @@ export async function runItemAnalysisAgent(params: {
   }
 
   try {
-    const response = await ai.interactions.create({
-      model: GEMINI_MODEL,
-      store: false,
-      input: [
-        {
-          type: "text",
-          text: [
-            "You are the FindBack AI Item Analysis Agent.",
-            "Analyze this lost-or-found item photograph objectively.",
-            `Allowed categories: ${ITEM_CATEGORIES.join(", ")}.`,
-            "Do not guess brand/model if not clearly visible; set brand_model to null if uncertain.",
-            params.hintTitle ? `Reporter title hint: ${params.hintTitle}` : "",
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        },
-        {
-          type: "image",
-          data: params.base64Image,
-          mime_type: params.mimeType,
-        },
-      ],
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: {
-          type: "object",
-          properties: {
-            detected_category: {
-              type: "string",
-              enum: ITEM_CATEGORIES,
-            },
-            object_type: { type: "string" },
-            dominant_colors: {
-              type: "array",
-              items: { type: "string" },
-            },
-            brand_model: { type: ["string", "null"] },
-            distinctive_features: {
-              type: "array",
-              items: { type: "string" },
-            },
-            summary: { type: "string" },
+    const response = await withGeminiRetry(() =>
+      ai.interactions.create({
+        model: GEMINI_MODEL,
+        store: false,
+        input: [
+          {
+            type: "text",
+            text: [
+              "You are the FindBack AI Item Analysis Agent.",
+              "Analyze this lost-or-found item photograph objectively.",
+              `Allowed categories: ${ITEM_CATEGORIES.join(", ")}.`,
+              "Do not guess brand/model if not clearly visible; set brand_model to null if uncertain.",
+              params.hintTitle ? `Reporter title hint: ${params.hintTitle}` : "",
+            ]
+              .filter(Boolean)
+              .join("\n"),
           },
-          required: [
-            "detected_category",
-            "object_type",
-            "dominant_colors",
-            "brand_model",
-            "distinctive_features",
-            "summary",
-          ],
+          {
+            type: "image",
+            data: params.base64Image,
+            mime_type: params.mimeType,
+          },
+        ],
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              detected_category: {
+                type: "string",
+                enum: ITEM_CATEGORIES,
+              },
+              object_type: { type: "string" },
+              dominant_colors: {
+                type: "array",
+                items: { type: "string" },
+              },
+              brand_model: { type: ["string", "null"] },
+              distinctive_features: {
+                type: "array",
+                items: { type: "string" },
+              },
+              summary: { type: "string" },
+            },
+            required: [
+              "detected_category",
+              "object_type",
+              "dominant_colors",
+              "brand_model",
+              "distinctive_features",
+              "summary",
+            ],
+          },
         },
-      },
-    });
+      })
+    );
 
     const rawText = response.output_text;
     if (!rawText) {
